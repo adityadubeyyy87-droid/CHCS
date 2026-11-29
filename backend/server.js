@@ -2706,6 +2706,28 @@ app.get(
   }),
 );
 
+// Management workspaces must only offer camps the signed-in organiser can
+// actually change. The public list above is intentionally unfiltered, so
+// auto-selecting its first row produced 403s on every scoped child request.
+app.get(
+  '/api/camps/manageable',
+  authenticate,
+  requireRole('ORGANIZER', 'ADMIN'),
+  asyncHandler(async (req, res) => {
+    const scope = `c.status IN ('DRAFT','PUBLISHED','COMPLETED')`;
+    const options = req.user.role === 'ADMIN'
+      ? { where: scope }
+      : {
+        where: `${scope} AND (c.created_by = ? OR EXISTS (
+            SELECT 1 FROM staff_assignments sa WHERE sa.camp_id = c.id AND sa.user_id = ?
+          ))`,
+        params: [req.user.id, req.user.id],
+      };
+    const { camps } = await loadCampCollection(options);
+    res.json({ camps, scope: 'manage' });
+  }),
+);
+
 app.get(
   '/api/camps/:id',
   asyncHandler(async (req, res) => {

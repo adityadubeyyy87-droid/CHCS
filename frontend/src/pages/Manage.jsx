@@ -17,7 +17,9 @@ const EMPTY_FORM = {
 
 export default function Manage() {
   const { toast, pushGateway } = useApp();
-  const camps = useFetch(() => api.camps({ scope: 'manage' }), []);
+  // Only camps this organiser created or is assigned to. Using the public
+  // list here produced 403s on checklist/waitlist/feedback for other camps.
+  const camps = useFetch(() => api.manageableCamps(), []);
   const users = useFetch(() => api.users(), []);
   const [selected, setSelected] = useState(null);
   const [creating, setCreating] = useState(false);
@@ -176,7 +178,11 @@ export default function Manage() {
         <Card>
           <CardHead icon="clipboard" title="Camps" sub={`${camps.data?.camps.length || 0} total · select to configure`}
             actions={<Button size="sm" icon="plus" onClick={() => setCreating(true)}>New camp</Button>} />
-          {camps.loading ? <Skeleton h={120} /> : camps.error ? <ErrorNote onRetry={camps.reload}>{camps.error}</ErrorNote> : (
+          {camps.loading ? <Skeleton h={120} /> : camps.error ? <ErrorNote onRetry={camps.reload}>{camps.error}</ErrorNote> : !camps.data?.camps?.length ? (
+            <EmptyState icon="clipboard" title="No camps assigned to you yet">
+              You can create a camp with “New camp”. Until then there are no records to configure.
+            </EmptyState>
+          ) : (
             <div className="camp-rows">
               {camps.data.camps.map((c) => (
                 <Tilt key={c.id} rotationFactor={6}>

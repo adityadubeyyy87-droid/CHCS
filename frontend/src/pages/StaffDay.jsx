@@ -194,10 +194,15 @@ export default function StaffDay() {
     socket.on('queue:updated', reload);
     socket.on('checkin:new', reload);
     socket.on('service:queue:updated', reload);
+    // Socket.io does not replay events missed while disconnected. Resync from
+    // MySQL when the room is joined and on every reconnect.
+    socket.on('connect', reload);
+    reload();
     return () => {
       socket.off('queue:updated', reload);
       socket.off('checkin:new', reload);
       socket.off('service:queue:updated', reload);
+      socket.off('connect', reload);
     };
   }, [socket, campJoined, loadQueue]);
 

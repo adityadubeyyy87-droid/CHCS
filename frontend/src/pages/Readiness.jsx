@@ -10,6 +10,7 @@ import { api } from '../lib/api.js';
 import {
   Badge, Button, Card, CardHead, EmptyState, ErrorNote, Icon, Skeleton,
 } from '../components/ui.jsx';
+import { fmtDate } from '../lib/format.js';
 
 const BAND_TONE = { READY: 'ok', ATTENTION: 'warn', BLOCKED: 'bad' };
 const CHECK_TONE = { ok: 'ok', warn: 'warn', bad: 'bad' };
@@ -278,7 +279,7 @@ export default function Readiness() {
                   <div>
                     <h3>{camp.title}</h3>
                     <p className="muted small">
-                      {camp.status} · {camp.campDate} · {camp.venue || 'venue missing'} · {camp.city || 'city missing'}
+                      {camp.status} · {fmtDate(camp.campDate)} · {camp.venue || 'venue missing'} · {camp.city || 'city missing'}
                       {!camp.hasCoordinates && ' · address-based Maps link'}
                     </p>
                   </div>

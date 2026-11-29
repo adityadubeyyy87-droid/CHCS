@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, request, pool, insertUser, createCampFixture } = require('../helpers/api');
+const { app, request, pool, insertUser, createCampAt, createCampFixture } = require('../helpers/api');
 
 function campBody(overrides = {}) {
   return {
@@ -129,5 +129,45 @@ describe('camps — organizer CRUD', () => {
     } finally {
       pool.query = original;
     }
+  });
+});
+
+describe('camps — manageable scope', () => {
+  it('lists only camps the organiser created or is assigned to', async () => {
+    const owner = await insertUser({ role: 'ORGANIZER' });
+    const stranger = await insertUser({ role: 'ORGANIZER' });
+    const mine = await createCampAt({ organizerId: owner.id, title: 'Owned camp' });
+
+    const publicList = await request(app).get('/api/camps').expect(200);
+    expect(publicList.body.camps.some((camp) => camp.id === mine.campId)).toBe(true);
+
+    const ownerList = await request(app)
+      .get('/api/camps/manageable')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(200);
+    expect(ownerList.body.camps.some((camp) => camp.id === mine.campId)).toBe(true);
+
+    const strangerList = await request(app)
+      .get('/api/camps/manageable')
+      .set('Authorization', `Bearer ${stranger.token}`)
+      .expect(200);
+    expect(strangerList.body.camps.some((camp) => camp.id === mine.campId)).toBe(false);
+  });
+
+  it('gives admins every camp and forbids doctors', async () => {
+    const admin = await insertUser({ role: 'ADMIN' });
+    const doctor = await insertUser({ role: 'DOCTOR' });
+    const fixture = await createCampAt({ organizerId: 2 });
+
+    const adminList = await request(app)
+      .get('/api/camps/manageable')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    expect(adminList.body.camps.some((camp) => camp.id === fixture.campId)).toBe(true);
+
+    await request(app)
+      .get('/api/camps/manageable')
+      .set('Authorization', `Bearer ${doctor.token}`)
+      .expect(403);
   });
 });

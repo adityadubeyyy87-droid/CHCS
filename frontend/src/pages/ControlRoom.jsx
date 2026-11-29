@@ -4,12 +4,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp, useFetch } from '../store.jsx';
 import { api } from '../lib/api.js';
-import { Badge, Button, Card, CardHead, EmptyState, ErrorNote, Field, Select, Skeleton } from '../components/ui.jsx';
-import { fmtTime12 } from '../lib/format.js';
+import { Badge, Card, CardHead, EmptyState, ErrorNote, Field, Select, Skeleton } from '../components/ui.jsx';
+import { fmtDate, fmtTime12 } from '../lib/format.js';
 
 export default function ControlRoom() {
   const { socket, socketOnline, pushGateway, toast } = useApp();
-  const camps = useFetch(() => api.camps(), []);
+  const camps = useFetch(() => api.manageableCamps(), []);
   const [campId, setCampId] = useState(null);
   const board = useFetch(() => api.controlRoom(campId), [campId], { skip: !campId });
   const [checkIns, setCheckIns] = useState([]);
@@ -62,13 +62,18 @@ export default function ControlRoom() {
     socket.on('checkin:new', onCheckIn);
     socket.on('attendance:updated', onAttendance);
     socket.on('queue:updated', onQueue);
+    // Events missed during a disconnect are never replayed; rejoin the room
+    // and read the board again whenever the live connection comes back.
+    socket.on('connect', refresh);
+    if (socketOnline) refresh();
     return () => {
       socket.off('checkin:new', onCheckIn);
       socket.off('attendance:updated', onAttendance);
       socket.off('queue:updated', onQueue);
+      socket.off('connect', refresh);
       socket.emit('camp:leave', campId);
     };
-  }, [socket, campId, refresh, pushGateway, toast]);
+  }, [socket, socketOnline, campId, refresh, pushGateway, toast]);
 
   if (camps.loading) {
     return (
@@ -84,8 +89,10 @@ export default function ControlRoom() {
   if (!camps.data?.camps?.length) {
     return (
       <Card>
-        <CardHead icon="radio" title="Camp Day Control Room" sub="No camps are published yet." />
-        <EmptyState icon="calendar" title="Nothing to run today" action={<Button size="sm" icon="plus" onClick={() => (location.hash = '#/manage')}>Create a camp</Button>} />
+        <CardHead icon="radio" title="Camp Day Control Room" sub="Only camps you created or are assigned to appear here." />
+        <EmptyState icon="calendar" title="No camps assigned to you yet">
+          Create a camp from Camp Management, or ask an organiser to add you to the duty roster.
+        </EmptyState>
       </Card>
     );
   }
@@ -106,7 +113,7 @@ export default function ControlRoom() {
         <CardHead
           icon="radio"
           title="Camp Day Control Room"
-          sub={d?.camp ? `${d.camp.title} · ${d.camp.venue} · ${d.camp.campDate}` : 'Real-time camp operations board'}
+          sub={d?.camp ? `${d.camp.title} · ${d.camp.venue} · ${fmtDate(d.camp.campDate)}` : 'Real-time camp operations board'}
           actions={
             <Field label="Camp" className="control-camp-field">
               <Select value={campId || ''} onChange={(e) => setCampId(Number(e.target.value))} aria-label="Select camp">

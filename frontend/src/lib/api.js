@@ -120,6 +120,9 @@ export const api = {
   me: () => call('/api/auth/me'),
 
   camps: (params) => call('/api/camps', { qs: params }),
+  // Only camps the signed-in organiser/admin is allowed to change. Used by
+  // management screens so they never auto-select a camp that would 403.
+  manageableCamps: () => call('/api/camps/manageable'),
   camp: (id) => call(`/api/camps/${encodeURIComponent(id)}`),
   campSlots: (campId) => call(`/api/camps/${encodeURIComponent(campId)}/slots`),
 

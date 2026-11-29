@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useApp, useFetch } from '../store.jsx';
-import { cls, relTime } from '../lib/format.js';
+import { cls, fmtDate, relTime } from '../lib/format.js';
 import { Badge, Button, Counter, ErrorNote, Icon, Skeleton } from './ui.jsx';
 
 export default function LiveQueueTV({ campId, compact = false }) {
@@ -25,6 +25,9 @@ export default function LiveQueueTV({ campId, compact = false }) {
     let flashTimer;
     if (live) {
       socket.emit('camp:join', campId);
+      // After a reconnect the room is re-joined, but missed events are not
+      // replayed: refresh from MySQL immediately.
+      reload();
       const onUpdate = (q) => { if (q) setData({ queue: q }); };
       const onPing = () => reload();
       const onCheckin = (e) => {
@@ -44,6 +47,9 @@ export default function LiveQueueTV({ campId, compact = false }) {
       socket.on('checkin:new', onCheckin);
       socket.on('booking:confirmed', onPing);
       socket.on('waitlist:promoted', onPing);
+      // Events emitted while the socket was down are not replayed. Resync
+      // from the API on every (re)connect before trusting the live snapshot.
+      socket.on('connect', onPing);
       return () => {
         clearTimeout(flashTimer);
         socket.emit('camp:leave', campId);
@@ -51,6 +57,7 @@ export default function LiveQueueTV({ campId, compact = false }) {
         socket.off('checkin:new', onCheckin);
         socket.off('booking:confirmed', onPing);
         socket.off('waitlist:promoted', onPing);
+        socket.off('connect', onPing);
       };
     }
     return undefined;
@@ -129,8 +136,14 @@ export function LiveQueuePage() {
     setCampError(null);
     api.camps().then(({ camps }) => {
       setCamps(camps);
-      const ongoing = camps.find((c) => new Date(c.campDate + 'T' + c.endTime) >= new Date() && new Date(c.campDate + 'T' + c.startTime) <= new Date());
-      setCampId((prev) => prev || (ongoing || camps.find((c) => c.status === 'PUBLISHED'))?.id);
+      const now = new Date();
+      const ongoing = camps.find((c) => new Date(`${c.campDate}T${c.endTime}`) >= now && new Date(`${c.campDate}T${c.startTime}`) <= now);
+      // Never default the waiting-room TV to a finished camp. Pick the next
+      // published camp when nothing is running right now.
+      const nextUpcoming = camps
+        .filter((c) => c.status === 'PUBLISHED' && new Date(`${c.campDate}T${c.endTime}`) >= now)
+        .sort((a, b) => a.campDate.localeCompare(b.campDate))[0];
+      setCampId((prev) => prev || (ongoing || nextUpcoming)?.id || null);
     }).catch((err) => setCampError(err.message));
   };
 
@@ -152,7 +165,7 @@ export function LiveQueuePage() {
       <div className="tv-toolbar">
         <label className="field-label" htmlFor="tv-camp">Camp</label>
         <select id="tv-camp" className="select" value={campId || ''} onChange={(e) => setCampId(Number(e.target.value))}>
-          {(camps || []).map((c) => <option key={c.id} value={c.id}>{c.title} · {c.campDate}</option>)}
+          {(camps || []).map((c) => <option key={c.id} value={c.id}>{c.title} · {fmtDate(c.campDate)}</option>)}
         </select>
         <Button size="sm" variant="ghost" icon="radio" onClick={goFullscreen}>Full-screen TV mode</Button>
       </div>

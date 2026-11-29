@@ -58,17 +58,26 @@ export default function Overview() {
           <div className="hero-text max-w-[52ch]">
             <p className="hero-kicker">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
             <h1 className="text-3xl lg:text-4xl font-extrabold leading-tight tracking-tight">
-              {user.role === 'PATIENT' ? 'Your health, one booking away.' : user.role === 'ADMIN' ? 'Command center — system pulse.' : 'Operations desk — camps in flight.'}
+              {user.role === 'PATIENT'
+                ? 'Your health, one booking away.'
+                : user.role === 'ADMIN'
+                  ? 'Command center — system pulse.'
+                  : isStaff
+                    ? 'Your camp desk, live.'
+                    : 'Operations desk — camps in flight.'}
             </h1>
             <p className="hero-sub text-muted max-w-[44ch]">
               {user.role === 'PATIENT'
                 ? 'Reserve a free community screening slot, get your QR passport, and skip the queue.'
                 : user.role === 'ADMIN'
-                ? 'Monitor attendance, no-shows and capacity across every camp in real time.'
-                : 'Run camps, assign staff, verify QR check-ins and broadcast the live queue.'}
+                  ? 'Monitor attendance, no-shows and capacity across every camp in real time.'
+                  : isStaff
+                    ? 'Open your assigned camp, verify QR passes and keep the waiting room in sync.'
+                    : 'Run camps, assign staff, verify QR check-ins and broadcast the live queue.'}
             </p>
             <div className="hero-actions">
               {user.role === 'PATIENT' && <Button icon="compass" className="btn-primary" onClick={() => setPage('discover')}>Find a health camp</Button>}
+              {isStaff && <Button icon="stetho" className="btn-primary" onClick={() => setPage('staffDay')}>Open Camp Day</Button>}
               {(isOrganizer || isStaff) && <Button icon="radio" variant="ghost" onClick={() => setPage('liveQueue')}>Open Live Queue TV</Button>}
               {isOrganizer && <Button icon="clipboard" variant="ghost" onClick={() => setPage('manage')}>Manage camps</Button>}
               {isOrganizer && <Button icon="chart" variant="ghost" onClick={() => setPage('analytics')}>Analytics</Button>}

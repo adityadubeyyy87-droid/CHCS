@@ -45,3 +45,18 @@ test('a page render error is contained instead of blanking the app', () => {
   assert.match(app, /import ErrorBoundary from '\.\/components\/ErrorBoundary\.jsx';/);
   assert.match(app, /<ErrorBoundary resetKey=\{page\}>/);
 });
+
+test('management screens use the scoped camp list, never the public one', () => {
+  for (const path of ['pages/Manage.jsx', 'pages/ControlRoom.jsx']) {
+    assert.match(source(path), /api\.manageableCamps\(\)/, `${path} must request scoped camps`);
+  }
+  assert.match(source('lib/api.js'), /manageableCamps: \(\) => call\('\/api\/camps\/manageable'\)/);
+});
+
+test('camp dates are formatted for people, not printed as raw ISO values', () => {
+  const queue = source('components/LiveQueueTV.jsx');
+  assert.doesNotMatch(queue, /c\.title\} · \{c\.campDate/);
+  assert.match(queue, /fmtDate\(c\.campDate\)/);
+  const controlRoom = source('pages/ControlRoom.jsx');
+  assert.match(controlRoom, /fmtDate\(d\.camp\.campDate\)/);
+});
