@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, request, pool, insertUser, createCampAt, createCampFixture } = require('../helpers/api');
+const { app, request, pool, insertUser, createCampFixture } = require('../helpers/api');
 
 function campBody(overrides = {}) {
   return {
@@ -136,7 +136,7 @@ describe('camps — manageable scope', () => {
   it('lists only camps the organiser created or is assigned to', async () => {
     const owner = await insertUser({ role: 'ORGANIZER' });
     const stranger = await insertUser({ role: 'ORGANIZER' });
-    const mine = await createCampAt({ organizerId: owner.id, title: 'Owned camp' });
+    const mine = await createCampFixture({ organizerId: owner.id, title: 'Owned camp' });
 
     const publicList = await request(app).get('/api/camps').expect(200);
     expect(publicList.body.camps.some((camp) => camp.id === mine.campId)).toBe(true);
@@ -157,7 +157,7 @@ describe('camps — manageable scope', () => {
   it('gives admins every camp and forbids doctors', async () => {
     const admin = await insertUser({ role: 'ADMIN' });
     const doctor = await insertUser({ role: 'DOCTOR' });
-    const fixture = await createCampAt({ organizerId: 2 });
+    const fixture = await createCampFixture({ organizerId: 2 });
 
     const adminList = await request(app)
       .get('/api/camps/manageable')
