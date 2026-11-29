@@ -60,3 +60,9 @@ test('camp dates are formatted for people, not printed as raw ISO values', () =>
   const controlRoom = source('pages/ControlRoom.jsx');
   assert.match(controlRoom, /fmtDate\(d\.camp\.campDate\)/);
 });
+
+test('live queue defaults are based on the calendar date, not an ISO timestamp', () => {
+  const queue = source('components/LiveQueueTV.jsx');
+  assert.match(queue, /String\(c\.campDate\)\.slice\(0, 10\)/);
+  assert.doesNotMatch(queue, /new Date\(`\$\{c\.campDate\}T\$\{c\./);
+});

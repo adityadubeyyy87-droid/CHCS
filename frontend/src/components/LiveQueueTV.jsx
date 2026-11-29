@@ -137,12 +137,17 @@ export function LiveQueuePage() {
     api.camps().then(({ camps }) => {
       setCamps(camps);
       const now = new Date();
-      const ongoing = camps.find((c) => new Date(`${c.campDate}T${c.endTime}`) >= now && new Date(`${c.campDate}T${c.startTime}`) <= now);
+      // MySQL serialises DATE as an ISO timestamp; appending a time to the
+      // full string produces an invalid Date. Use the calendar part only.
+      const day = (c) => String(c.campDate).slice(0, 10);
+      const endsAt = (c) => new Date(`${day(c)}T${c.endTime}`);
+      const startsAt = (c) => new Date(`${day(c)}T${c.startTime}`);
+      const ongoing = camps.find((c) => endsAt(c) >= now && startsAt(c) <= now);
       // Never default the waiting-room TV to a finished camp. Pick the next
       // published camp when nothing is running right now.
       const nextUpcoming = camps
-        .filter((c) => c.status === 'PUBLISHED' && new Date(`${c.campDate}T${c.endTime}`) >= now)
-        .sort((a, b) => a.campDate.localeCompare(b.campDate))[0];
+        .filter((c) => c.status === 'PUBLISHED' && endsAt(c) >= now)
+        .sort((a, b) => day(a).localeCompare(day(b)))[0];
       setCampId((prev) => prev || (ongoing || nextUpcoming)?.id || null);
     }).catch((err) => setCampError(err.message));
   };
