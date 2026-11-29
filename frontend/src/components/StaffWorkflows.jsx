@@ -184,7 +184,11 @@ export function ServiceQueueCard({ campId }) {
         actions={<Button size="sm" variant="ghost" icon="refresh" onClick={queue.reload}>Refresh</Button>} />
       {queue.loading ? <div className="stack"><Skeleton h={64} /><Skeleton h={64} /></div>
         : queue.error ? <ErrorNote onRetry={queue.reload}>{queue.error}</ErrorNote>
-          : queue.data.patients.length === 0 ? (
+          : !queue.data ? (
+            <EmptyState icon="stetho" title="Queue unavailable">
+              Select a duty camp to load its live service queue.
+            </EmptyState>
+          ) : queue.data.patients.length === 0 ? (
             <EmptyState icon="users" title="Nobody has checked in yet">
               Check in a patient from the QR scanner or manual lookup. Their queue position and ETA appear here immediately.
             </EmptyState>

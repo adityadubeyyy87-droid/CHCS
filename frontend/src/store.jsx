@@ -216,15 +216,18 @@ export function AppProvider({ children }) {
 
 /** Reusable data-fetch hook with loading/error/empty states. */
 export function useFetch(fn, deps = [], { skip = false } = {}) {
-  const [state, setState] = useState({ loading: !skip, data: null, error: null });
+  // `settled` closes the render gap where a request is enabled (`skip` just
+  // turned false) but the effect has not fired yet. Without it consumers would
+  // briefly see `{ loading: false, data: null }` and crash on `data.foo`.
+  const [state, setState] = useState({ loading: !skip, data: null, error: null, settled: false });
   const reload = useCallback(async () => {
     setState((current) => ({ ...current, loading: true, error: null }));
     try {
       const data = await fn();
-      setState({ loading: false, data, error: null });
+      setState({ loading: false, data, error: null, settled: true });
       return data;
     } catch (error) {
-      setState({ loading: false, data: null, error: error.message });
+      setState({ loading: false, data: null, error: error.message, settled: true });
       return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -232,9 +235,11 @@ export function useFetch(fn, deps = [], { skip = false } = {}) {
   useEffect(() => { if (!skip) reload(); }, [reload, skip]);
   return {
     ...state,
+    loading: state.loading || (!skip && !state.settled && !state.error),
     reload,
     setData: (next) => setState((current) => ({
       ...current,
+      settled: true,
       data: typeof next === 'function' ? next(current.data) : next,
     })),
   };

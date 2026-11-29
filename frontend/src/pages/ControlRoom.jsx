@@ -94,6 +94,7 @@ export default function ControlRoom() {
   const staff = d?.staff || [];
   const slots = d?.slots || [];
   const checked = checkIns;
+  const campOptions = camps.data?.camps || [];
   const viewStats = stats || d?.stats || { total: 0, checkedIn: 0, noShow: 0 };
   const totalFill = slots.length
     ? Math.round((slots.reduce((a, s) => a + (s.booked || 0), 0) / Math.max(1, slots.reduce((a, s) => a + (s.capacity || 0), 0))) * 100)
@@ -109,7 +110,7 @@ export default function ControlRoom() {
           actions={
             <Field label="Camp" className="control-camp-field">
               <Select value={campId || ''} onChange={(e) => setCampId(Number(e.target.value))} aria-label="Select camp">
-                {camps.data.camps.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                {campOptions.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
               </Select>
             </Field>
           }

@@ -5,6 +5,7 @@ import React, { Suspense, lazy } from 'react';
 import { AppProvider, useApp } from './store.jsx';
 import Shell, { PAGE_ACCESS } from './components/Shell.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
 import Overview from './pages/Overview.jsx';
@@ -92,9 +93,11 @@ function Routes() {
         <div className="page-view" style={{ opacity: transitioning ? 0 : 1 }}>
           <CommandPalette />
           <Suspense fallback={<div className="stack-lg p-8 flex items-center justify-center h-96"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-600" /></div>}>
-            {authorized
-              ? <Page page={page} />
-              : <AccessDenied known={Boolean(allowedRoles)} onOverview={() => setPage('overview')} />}
+            <ErrorBoundary resetKey={page}>
+              {authorized
+                ? <Page page={page} />
+                : <AccessDenied known={Boolean(allowedRoles)} onOverview={() => setPage('overview')} />}
+            </ErrorBoundary>
           </Suspense>
         </div>
       </Shell>

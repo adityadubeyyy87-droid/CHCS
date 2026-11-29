@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 import { useApp, useFetch } from '../store.jsx';
 import { api } from '../lib/api.js';
 import {
-  Badge, Button, Card, CardHead, ErrorNote, Icon, Skeleton,
+  Badge, Button, Card, CardHead, EmptyState, ErrorNote, Icon, Skeleton,
 } from '../components/ui.jsx';
 
 const BAND_TONE = { READY: 'ok', ATTENTION: 'warn', BLOCKED: 'bad' };
@@ -142,11 +142,13 @@ export default function Readiness() {
     );
   }
 
-  if (data.error) {
+  if (data.error || !data.data) {
     return (
       <Card>
         <CardHead icon="flask" title="Ops Readiness Console" sub="The backend did not return a readiness report." />
-        <ErrorNote onRetry={data.reload}>{data.error}</ErrorNote>
+        {data.error
+          ? <ErrorNote onRetry={data.reload}>{data.error}</ErrorNote>
+          : <EmptyState icon="flask" title="No readiness report yet">Refresh to ask the live backend for the current configuration.</EmptyState>}
       </Card>
     );
   }
