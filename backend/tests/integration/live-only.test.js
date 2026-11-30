@@ -104,6 +104,12 @@ describe('strict live / real data only', () => {
     const calls = [];
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
       calls.push({ url, init });
+      if (String(url).includes('/v3/senders')) {
+        return new Response(
+          JSON.stringify({ senders: [{ email: 'sender@example.org', active: true }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
       return new Response(JSON.stringify({ messageId: 'brevo-message-1' }), {
         status: 201,
         headers: { 'content-type': 'application/json' },
@@ -127,12 +133,38 @@ describe('strict live / real data only', () => {
         simulated: false,
         reference: 'brevo-message-1',
       });
-      expect(calls[0].url).toBe('https://api.brevo.com/v3/smtp/email');
-      const body = JSON.parse(calls[0].init.body);
+      const send = calls.find((call) => String(call.url).includes('/v3/smtp/email'));
+      expect(send.url).toBe('https://api.brevo.com/v3/smtp/email');
+      const body = JSON.parse(send.init.body);
       expect(body.sender).toEqual({ name: 'CHSC', email: 'sender@example.org' });
       expect(body.to).toEqual([{ email: 'patient@example.org' }]);
       expect(body.htmlContent).toContain('data:image/png;base64,');
       expect(body.attachment).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('refuses to claim SENT when Brevo has not verified the sender', async () => {
+    const calls = [];
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ senders: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }));
+    try {
+      const brevo = createProviders({
+        BREVO_API_KEY: 'brevo-key',
+        MAIL_FROM: 'CHSC <yourname@gmail.com>',
+      }, { quiet: true });
+      await expect(
+        brevo.email.send({ to: 'patient@example.org', subject: 'x', text: 'x' }),
+      ).rejects.toThrow(/not verified/);
+      // Brevo would answer 201 for an unverified sender and reject later, so
+      // the message must never be submitted at all.
+      expect(calls.some((call) => String(call.url).includes('/v3/smtp/email'))).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }

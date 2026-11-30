@@ -46,11 +46,46 @@ function buildBrevoEmailProvider(env, apiKey, { quiet = false } = {}) {
     env.MAIL_FROM || 'CMRIT Community Health <no-reply@cmrit.edu>',
     'CHSC',
   );
+  // Brevo answers 201 to /smtp/email even when the sender is not verified and
+  // only rejects the message later, out of band. Marking that row SENT would be
+  // a false delivery claim, so confirm the sender first and cache the answer.
+  let senderCache = null;
+
+  async function assertVerifiedSender() {
+    if (senderCache && Date.now() - senderCache.at < 10 * 60 * 1000) {
+      if (!senderCache.ok) throw new Error(senderCache.error);
+      return;
+    }
+    const response = await fetch('https://api.brevo.com/v3/senders?limit=100', {
+      headers: { 'api-key': apiKey, accept: 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = body?.message || `Brevo senders check responded ${response.status}`;
+      senderCache = { at: Date.now(), ok: false, error: String(detail).slice(0, 300) };
+      throw new Error(senderCache.error);
+    }
+    const wanted = String(sender.email || '').trim().toLowerCase();
+    const match = (body?.senders || []).find(
+      (item) => String(item?.email || '').trim().toLowerCase() === wanted,
+    );
+    if (!match || match.active === false) {
+      senderCache = {
+        at: Date.now(),
+        ok: false,
+        error: `Brevo sender ${sender.email} is not verified. Add and confirm it under Senders & IPs in Brevo, then set MAIL_FROM to that address.`,
+      };
+      throw new Error(senderCache.error);
+    }
+    senderCache = { at: Date.now(), ok: true };
+  }
 
   return {
     name: 'Brevo API',
     live: true,
     async send({ to, subject, text, html, attachments = [], replyTo }) {
+      await assertVerifiedSender();
       // Brevo does not render CID images in HTML. Inline the QR as a data URI
       // and keep the PNG attached as a fallback for clients that strip it.
       let htmlContent = html;
