@@ -537,7 +537,9 @@ function publicOrgSettings(s) {
     emailProviderMode: s.emailProviderMode,
     smsProviderMode: s.smsProviderMode,
     // Masked by design: keys live in environment variables, never in the API.
-    emailApiKeyConfigured: Boolean(process.env.MAIL_PASS || process.env.SMTP_PASS),
+    emailApiKeyConfigured: Boolean(
+      process.env.BREVO_API_KEY || process.env.MAIL_PASS || process.env.SMTP_PASS,
+    ),
     smsApiKeyConfigured: Boolean(
       process.env.FAST2SMS_API_KEY || process.env.SMS_API_KEY || process.env.FAST2SMS_KEY,
     ),
@@ -6627,8 +6629,15 @@ app.put(
   asyncHandler(async (req, res) => {
     const b = req.body;
     // A UI toggle must never claim live delivery without real credentials.
-    if (b.emailProviderMode === 'LIVE' && !(process.env.MAIL_PASS || process.env.SMTP_PASS)) {
-      throw new ApiError(400, 'Email LIVE mode needs configured SMTP credentials.', 'SMTP_CREDENTIALS_REQUIRED');
+    if (
+      b.emailProviderMode === 'LIVE' &&
+      !(process.env.BREVO_API_KEY || process.env.MAIL_PASS || process.env.SMTP_PASS)
+    ) {
+      throw new ApiError(
+        400,
+        'Email LIVE mode needs a configured Brevo API key or SMTP credentials.',
+        'EMAIL_CREDENTIALS_REQUIRED',
+      );
     }
     if (b.smsProviderMode === 'LIVE') {
       throw new ApiError(400, 'Paid SMS delivery is not part of CHSC. Keep SMS in Sandbox.', 'PAID_SMS_DISABLED');

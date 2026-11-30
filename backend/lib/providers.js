@@ -24,7 +24,92 @@ try {
   webPush = null;
 }
 
+function parseMailbox(value, fallbackName = 'CHSC') {
+  const text = String(value || '').trim();
+  const match = text.match(/^(.*?)<([^>]+)>$/);
+  if (match) {
+    return {
+      name: match[1].trim() || fallbackName,
+      email: match[2].trim(),
+    };
+  }
+  return { name: fallbackName, email: text };
+}
+
+/**
+ * Brevo's HTTPS API is the production email path on hosts that block
+ * outbound SMTP (Railway Free/Hobby/Trial). It keeps the same provider
+ * contract as SMTP: only an accepted API response counts as SENT.
+ */
+function buildBrevoEmailProvider(env, apiKey, { quiet = false } = {}) {
+  const sender = parseMailbox(
+    env.MAIL_FROM || 'CMRIT Community Health <no-reply@cmrit.edu>',
+    'CHSC',
+  );
+
+  return {
+    name: 'Brevo API',
+    live: true,
+    async send({ to, subject, text, html, attachments = [], replyTo }) {
+      // Brevo does not render CID images in HTML. Inline the QR as a data URI
+      // and keep the PNG attached as a fallback for clients that strip it.
+      let htmlContent = html;
+      for (const item of attachments) {
+        if (!htmlContent || !item?.cid || !item?.content) continue;
+        htmlContent = htmlContent.replaceAll(
+          `cid:${item.cid}`,
+          `data:${item.contentType || 'image/png'};base64,${Buffer.from(item.content).toString('base64')}`,
+        );
+      }
+      const body = {
+        sender,
+        to: [{ email: String(to || '').trim() }],
+        subject,
+        textContent: text,
+        ...(htmlContent ? { htmlContent } : {}),
+        ...(replyTo ? { replyTo: parseMailbox(replyTo) } : {}),
+        ...(attachments.length
+          ? {
+            attachment: attachments
+              .filter((item) => item?.content)
+              .map((item) => ({
+                name: item.filename || 'attachment',
+                content: Buffer.from(item.content).toString('base64'),
+              })),
+          }
+          : {}),
+      };
+
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': apiKey,
+          'content-type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15000),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const detail = result?.message || result?.error || `Brevo API responded ${response.status}`;
+        throw new Error(String(detail).slice(0, 400));
+      }
+      if (!quiet) console.log(`[EMAIL] Brevo accepted message ${result?.messageId || ''}`.trim());
+      return {
+        ok: true,
+        provider: 'Brevo API',
+        simulated: false,
+        reference: result?.messageId || null,
+      };
+    },
+  };
+}
+
 function buildEmailProvider(env, { quiet = false } = {}) {
+  const apiKey = String(env.BREVO_API_KEY || '').trim();
+  if (apiKey) return buildBrevoEmailProvider(env, apiKey, { quiet });
+
   const host = env.SMTP_HOST;
   const user = env.SMTP_USER;
   const pass = env.SMTP_PASS;

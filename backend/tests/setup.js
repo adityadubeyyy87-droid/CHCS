@@ -21,6 +21,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'chsc-test-secret';
 delete process.env.SMTP_HOST;
 delete process.env.SMTP_USER;
 delete process.env.SMTP_PASS;
+delete process.env.BREVO_API_KEY;
 delete process.env.FAST2SMS_API_KEY;
 // No test may send a real browser push. The VAPID provider must stay in its
 // honest sandbox state even if a developer's local .env has production keys.

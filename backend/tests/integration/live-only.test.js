@@ -49,7 +49,7 @@ describe('strict live / real data only', () => {
 
   it('labels sandbox providers honestly and never claims a real delivery', async () => {
     const sandbox = createProviders(
-      { SMTP_HOST: '', SMTP_USER: '', FAST2SMS_API_KEY: '' },
+      { SMTP_HOST: '', SMTP_USER: '', BREVO_API_KEY: '', FAST2SMS_API_KEY: '' },
       { quiet: true },
     );
     expect(sandbox.email).toMatchObject({ name: 'Email Sandbox', live: false });
@@ -97,6 +97,44 @@ describe('strict live / real data only', () => {
       expect(row.simulated).toBe(row.status === 'SIMULATED');
       if (row.simulated) expect(row.provider).toMatch(/Sandbox/i);
       else expect(row.provider).not.toMatch(/Sandbox/i);
+    }
+  });
+
+  it('uses the Brevo HTTPS API for email when SMTP is blocked by the host', async () => {
+    const calls = [];
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ messageId: 'brevo-message-1' }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      });
+    }));
+    try {
+      const brevo = createProviders({
+        BREVO_API_KEY: 'brevo-key',
+        MAIL_FROM: 'CHSC <sender@example.org>',
+      }, { quiet: true });
+      expect(brevo.email).toMatchObject({ name: 'Brevo API', live: true });
+      const result = await brevo.email.send({
+        to: 'patient@example.org',
+        subject: 'CHSC test',
+        text: 'Logistics only',
+        html: '<img src="cid:chsc-ticket" alt="pass">',
+        attachments: [{ filename: 'chsc-pass.png', content: Buffer.from('png'), cid: 'chsc-ticket' }],
+      });
+      expect(result).toMatchObject({
+        provider: 'Brevo API',
+        simulated: false,
+        reference: 'brevo-message-1',
+      });
+      expect(calls[0].url).toBe('https://api.brevo.com/v3/smtp/email');
+      const body = JSON.parse(calls[0].init.body);
+      expect(body.sender).toEqual({ name: 'CHSC', email: 'sender@example.org' });
+      expect(body.to).toEqual([{ email: 'patient@example.org' }]);
+      expect(body.htmlContent).toContain('data:image/png;base64,');
+      expect(body.attachment).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

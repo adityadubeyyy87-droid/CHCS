@@ -100,7 +100,8 @@ For classroom demonstrations, role accounts may follow the `role@chcs.app` patte
 |---|---|
 | `PORT` | Backend port (`8080` on Railway, `4000` locally) |
 | `HOST` | `127.0.0.1` for local production-like PM2; leave unset in hosting |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `MAIL_REPLY_TO` | Real email delivery, including the inline QR ticket |
+| `BREVO_API_KEY` | Free HTTPS email API used by Railway, where outbound SMTP is blocked. Takes precedence over SMTP when set |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `MAIL_REPLY_TO` | Real email delivery over SMTP for hosts that allow it, including the inline QR ticket |
 | `FAST2SMS_API_KEY`, `SMS_PROVIDER`, `SMS_ROUTE` | Real SMS delivery. `SMS_ROUTE=t` for DLT transactional, `q` for quick route |
 | `SMS_SENDER_ID`, `SMS_DLT_TEMPLATE_ID` | Approved Indian DLT sender + template. Required for transactional route `t`; never invent these values |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Key pair for **free** browser Web Push. Both are required; the private key is a secret and must never be committed |
@@ -137,19 +138,22 @@ Verify without contacting a patient:
 
 Expired (404/410) subscriptions are pruned from MySQL on the next delivery attempt. Erasing a user through `DELETE /api/users/me/purge` also removes every device subscription. A test refused because VAPID is missing or no device is enabled is recorded as `DELIVERY_TEST_FAILED` — never as delivered.
 
-### Enable optional paid delivery (Gmail + Fast2SMS)
+### Enable optional delivery (email + SMS)
 
-Set these in the Railway service's **Variables** tab (never in the repository, a workflow file or a chat message). Gmail needs **2-Step Verification** enabled and a 16-character **App Password** generated at <https://myaccount.google.com/apppasswords> — the normal Google password is rejected.
+Set these in the Railway service's **Variables** tab (never in the repository, a workflow file or a chat message).
+
+**Email — use Brevo on Railway.** Railway Free/Hobby/Trial blocks outbound SMTP, so `smtp.gmail.com:587` times out from the container even with a valid App Password. The Brevo HTTPS API is free (300 emails/day), needs no SMTP port, and is selected automatically whenever `BREVO_API_KEY` is present.
 
 | Variable | Value |
 |---|---|
-| `SMTP_HOST` | `smtp.gmail.com` |
-| `SMTP_PORT` | `587` |
-| `SMTP_SECURE` | `false` (STARTTLS) |
-| `SMTP_USER` | the full Gmail address that sends the mail |
-| `SMTP_PASS` | the 16-character Gmail App Password (spaces removed) |
-| `MAIL_FROM` | the same Gmail address, e.g. `CMRIT Health Camp <you@gmail.com>` — Gmail rejects an unverified `no-reply@` identity |
+| `BREVO_API_KEY` | API key from Brevo → **SMTP & API → API Keys** |
+| `MAIL_FROM` | a sender verified in Brevo, e.g. `CHSC <clinic@gmail.com>`. Brevo emails a confirmation link to that address the first time; unverified senders are rejected |
 | `MAIL_REPLY_TO` | optional monitored inbox |
+
+SMTP remains supported for hosts that allow outbound mail (local, VPS, Railway Pro): set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` instead of `BREVO_API_KEY`. Gmail needs **2-Step Verification** and a 16-character **App Password** from <https://myaccount.google.com/apppasswords>; the normal Google password is rejected.
+
+| Variable | Value |
+|---|---|
 | `FAST2SMS_API_KEY` | key from the Fast2SMS dashboard |
 | `SMS_PROVIDER` | `Fast2SMS` |
 | `SMS_ROUTE` | `q` for quick route, or `t` for DLT-compliant transactional |
@@ -158,10 +162,10 @@ Set these in the Railway service's **Variables** tab (never in the repository, a
 Railway redeploys automatically after variables change. Verify without sending to a patient:
 
 1. `GET /api/admin/ops/readiness` → `providers.email.live === true` and `providers.sms.live === true`.
-2. `POST /api/admin/ops/delivery-test` with `{ "channel": "EMAIL" }` then `{ "channel": "SMS" }` → each returns `simulated:false`, `delivered:true` and a provider reference (Gmail message ID / Fast2SMS request ID).
+2. `POST /api/admin/ops/delivery-test` with `{ "channel": "EMAIL" }` then `{ "channel": "SMS" }` → each returns `simulated:false`, `delivered:true` and a provider reference (Brevo message ID / Fast2SMS request ID).
 3. Confirm the messages arrived in the admin inbox and on the admin phone, then create a real patient booking: confirmation email + SMS are sent to the **email and phone stored on that patient's registration**.
 
-If Gmail returns "Username and Password not accepted", the App Password is wrong or 2-Step Verification is off. If Fast2SMS returns a DLT error, use the approved sender/template with `SMS_ROUTE=t`; the app will record the provider's exact response on a `FAILED` row instead of claiming delivery. A new Fast2SMS account also rejects API traffic until a minimum **₹100 transaction** is completed in its dashboard — the provider message is `"You need to complete one transaction of 100 INR or more before using API route."`; the self-test records this as `DELIVERY_TEST_FAILED` and never reports it as sent.
+If Brevo returns `401` the API key is wrong; if it returns a sender error, verify `MAIL_FROM` under **Senders & IPs** in Brevo. If Gmail returns "Username and Password not accepted", the App Password is wrong or 2-Step Verification is off. If Fast2SMS returns a DLT error, use the approved sender/template with `SMS_ROUTE=t`; the app will record the provider's exact response on a `FAILED` row instead of claiming delivery. A new Fast2SMS account also rejects API traffic until a minimum **₹100 transaction** is completed in its dashboard — the provider message is `"You need to complete one transaction of 100 INR or more before using API route."`; the self-test records this as `DELIVERY_TEST_FAILED` and never reports it as sent.
 
 **Tickets and navigation:** each booking gets a cryptographically random `CHSC-BLR-…` token. The ticket QR encodes a real Google Maps directions URL with the token in the fragment (`#chsc=<token>`), so a phone camera opens navigation and the CHSC scanner still checks the patient in. Camp latitude/longitude are optional; without them the destination is the encoded venue, address and city. The SMS short link `/n/<token>` resolves to the same Maps destination and is never an open redirect.
 

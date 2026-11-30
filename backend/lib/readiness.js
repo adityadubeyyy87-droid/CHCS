@@ -14,7 +14,7 @@
  */
 
 const EMAIL_REQUIRED = ['SMTP_HOST', 'SMTP_USER'];
-const EMAIL_OPTIONAL = ['SMTP_PORT', 'SMTP_SECURE', 'SMTP_PASS', 'MAIL_FROM', 'MAIL_REPLY_TO'];
+const EMAIL_OPTIONAL = ['SMTP_PORT', 'SMTP_SECURE', 'SMTP_PASS', 'BREVO_API_KEY', 'MAIL_FROM', 'MAIL_REPLY_TO'];
 const SMS_REQUIRED = ['FAST2SMS_API_KEY'];
 const SMS_OPTIONAL = ['SMS_PROVIDER', 'SMS_ROUTE', 'SMS_SENDER_ID', 'SMS_DLT_TEMPLATE_ID'];
 const PUSH_REQUIRED = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY'];
@@ -38,7 +38,9 @@ function providerReadiness(env = process.env) {
   const smsPresent = presence(env, [...SMS_REQUIRED, ...SMS_OPTIONAL]);
   const pushPresent = presence(env, [...PUSH_REQUIRED, ...PUSH_OPTIONAL]);
 
-  const emailLive = has(env, 'SMTP_HOST') && has(env, 'SMTP_USER');
+  const brevoLive = has(env, 'BREVO_API_KEY');
+  const smtpLive = has(env, 'SMTP_HOST') && has(env, 'SMTP_USER');
+  const emailLive = brevoLive || smtpLive;
   const smsLive = has(env, 'FAST2SMS_API_KEY');
   const pushLive = PUSH_REQUIRED.every((key) => has(env, key));
 
@@ -46,7 +48,9 @@ function providerReadiness(env = process.env) {
   const dltTemplate = has(env, 'SMS_DLT_TEMPLATE_ID');
   const route = String(env?.SMS_ROUTE || (dltSender && dltTemplate ? 't' : 'q')).trim();
 
-  const emailMissing = EMAIL_REQUIRED.filter((key) => !emailPresent[key]);
+  const emailMissing = emailLive
+    ? []
+    : EMAIL_REQUIRED.filter((key) => !emailPresent[key]);
   const smsMissing = SMS_REQUIRED.filter((key) => !smsPresent[key]);
   const allLive = emailLive && smsLive && pushLive;
   if (route === 't') {
@@ -57,16 +61,18 @@ function providerReadiness(env = process.env) {
   return {
     email: {
       channel: 'EMAIL',
-      provider: emailLive ? 'SMTP' : 'Email Sandbox',
+      provider: brevoLive ? 'Brevo API' : smtpLive ? 'SMTP' : 'Email Sandbox',
       live: emailLive,
       status: emailLive ? 'READY' : 'SANDBOX',
-      required: EMAIL_REQUIRED,
+      required: brevoLive ? ['BREVO_API_KEY'] : EMAIL_REQUIRED,
       present: emailPresent,
       missing: emailMissing,
       from: String(env?.MAIL_FROM || 'CMRIT Community Health <no-reply@cmrit.edu>'),
-      note: emailLive
-        ? 'SMTP relay configured. A message is only marked SENT when the relay accepts it.'
-        : 'No SMTP credentials. Messages are recorded as Email Sandbox and never claimed as delivered.',
+      note: brevoLive
+        ? 'Brevo HTTPS API configured. A message is only marked SENT when Brevo accepts it.'
+        : smtpLive
+          ? 'SMTP relay configured. A message is only marked SENT when the relay accepts it.'
+          : 'No email provider. Messages are recorded as Email Sandbox and never claimed as delivered.',
     },
     sms: {
       channel: 'SMS',

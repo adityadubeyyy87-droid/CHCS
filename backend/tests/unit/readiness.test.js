@@ -55,6 +55,18 @@ describe('providerReadiness', () => {
     expect(JSON.stringify(result)).not.toContain('smtp.example.com');
   });
 
+  it('marks Brevo HTTPS email live without SMTP and never exposes the key', () => {
+    const result = providerReadiness({
+      BREVO_API_KEY: 'brevo-secret',
+      MAIL_FROM: 'CHSC <sender@example.org>',
+    });
+    expect(result.email.live).toBe(true);
+    expect(result.email.provider).toBe('Brevo API');
+    expect(result.email.missing).toEqual([]);
+    expect(result.email.present.BREVO_API_KEY).toBe(true);
+    expect(JSON.stringify(result)).not.toContain('brevo-secret');
+  });
+
   it('requires a DLT sender and template for the transactional route', () => {
     const result = providerReadiness({ FAST2SMS_API_KEY: 'key', SMS_ROUTE: 't' });
     expect(result.sms.live).toBe(true);
