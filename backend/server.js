@@ -76,7 +76,34 @@ if (!JWT_SECRET) {
 const JWT_EXPIRES = process.env.JWT_EXPIRES || '12h';
 const FRONTEND_ORIGIN =
   process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4000,http://127.0.0.1:4000';
-const ALLOWED_ORIGINS = FRONTEND_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean);
+
+/**
+ * The service's own public origin. A Vite build emits `<script crossorigin>`
+ * and `<link crossorigin>`, so the browser sends an `Origin` header even for
+ * same-origin assets. If that origin is missing from the allow-list the CORS
+ * middleware answers 403 and the SPA renders a blank page. Hosts publish their
+ * own URL in an environment variable, so trust that instead of guessing.
+ */
+function selfOrigins(env = process.env) {
+  const hosts = [
+    env.RAILWAY_PUBLIC_DOMAIN,
+    env.RENDER_EXTERNAL_HOSTNAME,
+    env.PUBLIC_DOMAIN,
+  ]
+    .map((value) => String(value || '').trim())
+    .filter(Boolean);
+  return hosts.flatMap((host) => {
+    const clean = host.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    return [`https://${clean}`, `http://${clean}`];
+  });
+}
+
+const ALLOWED_ORIGINS = Array.from(
+  new Set([
+    ...FRONTEND_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean),
+    ...selfOrigins(),
+  ]),
+);
 const ALPHA_MAX = Number(process.env.ALPHA_MAX || 0.25);
 const ALLOW_DESTRUCTIVE_SLOT_REBUILD =
   String(process.env.ALLOW_DESTRUCTIVE_SLOT_REBUILD || '').toLowerCase() === 'true';
@@ -198,7 +225,23 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(cors(corsOptions));
+const corsMiddleware = cors(corsOptions);
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  // Same-origin requests can still carry an Origin header (Vite marks module
+  // scripts and stylesheets `crossorigin`). CORS only governs cross-origin
+  // access, so never reject the service's own host.
+  if (origin && !ALLOWED_ORIGINS.includes(origin)) {
+    try {
+      if (new URL(origin).host === req.headers.host) {
+        return cors({ credentials: true, origin: true })(req, res, next);
+      }
+    } catch {
+      // Malformed Origin falls through to the allow-list check below.
+    }
+  }
+  return corsMiddleware(req, res, next);
+});
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
