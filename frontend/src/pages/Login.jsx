@@ -261,7 +261,7 @@ export default function Login() {
                   </Field>
                   <Field label="Password" hint="Min 8 characters"><Input type="password" value={form.password} onChange={set('password')} autoComplete="new-password" /></Field>
                 </div>
-                <p className="muted consent-note"><Icon name="shield" size={13} /> We store only name, phone, email and age group — no medical history, ever.</p>
+                <p className="muted consent-note"><Icon name="shield" size={13} /> We store only name, phone, email and age group — no medical history, ever. Your registration confirmation and camp reminders are sent to this email address and phone number.</p>
                 <Magnetic intensity={0.4} range={80}>
                   <Button type="submit" loading={busy === 'reg'} className="auth-cta w-full">Create account</Button>
                 </Magnetic>

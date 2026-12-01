@@ -71,6 +71,19 @@ describe('transactional message templates', () => {
     expect(cancelled.html).toContain('released');
   });
 
+  it('confirms a new account without inventing booking logistics', () => {
+    const built = buildMessages('ACCOUNT_CREATED', {
+      patientName: 'Meera Sharma',
+      siteUrl: 'https://chsc.example',
+    });
+    expect(built.subject).toContain('account created');
+    expect(built.subject).toContain('Meera Sharma');
+    expect(built.sms).toContain('Meera Sharma');
+    expect(built.sms).toContain('https://chsc.example');
+    expect(built.sms).not.toContain('Booking ID');
+    expect(built.text).toContain('Screening is free');
+  });
+
   it('formats dates without a UTC off-by-one', () => {
     expect(formatDateLabel('2026-11-28')).toBe('Sat, 28 Nov 2026');
     expect(formatDateLabel('2026-01-01')).toBe('Thu, 1 Jan 2026');

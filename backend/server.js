@@ -1408,6 +1408,47 @@ async function emailNotifications(conn, data) {
   return [await insertNotification(conn, data)];
 }
 
+/**
+ * A new account is confirmed on both channels the patient supplied at
+ * registration: an SMS to that exact phone number and an email to that exact
+ * address. Rows are written before the response so the audit trail is never
+ * lost, while delivery itself runs after the response — a gateway outage is
+ * recorded honestly as FAILED and can never fail the signup.
+ */
+async function registrationNotifications(conn, user) {
+  const payload = { patientName: user.name, siteUrl: publicBaseUrl(process.env) };
+  const built = buildMessages('ACCOUNT_CREATED', payload);
+
+  const notifications = [
+    await insertNotification(conn, {
+      userId: user.id,
+      channel: 'SMS',
+      type: 'ACCOUNT_CREATED',
+      recipient: user.phone,
+      message: built.sms,
+      provider: providerFor('SMS'),
+      eventKey: 'registered',
+      payload,
+    }),
+  ];
+
+  notifications.push(
+    ...(await emailNotifications(conn, {
+      userId: user.id,
+      channel: 'EMAIL',
+      type: 'ACCOUNT_CREATED',
+      recipient: user.email,
+      subject: built.subject,
+      message: built.text,
+      provider: providerFor('EMAIL'),
+      eventKey: 'registered',
+      payload,
+    })),
+  );
+
+  return notifications;
+}
+
 async function updateNotificationStatus(id, status, extra = {}) {
   try {
     const columns = ['status = ?'];
@@ -1452,6 +1493,7 @@ async function hydrateNotificationDetails(row) {
     city: payload.city,
     mapsUrl: payload.mapsUrl,
     shortUrl: payload.shortUrl,
+    siteUrl: payload.siteUrl || publicBaseUrl(process.env),
     waitlistPosition: payload.waitlistPosition,
   };
 
@@ -2637,6 +2679,14 @@ app.post(
       const [rows] = await pool.query('SELECT * FROM users WHERE id = ?', [result.insertId]);
       const user = safeUser(rows[0]);
       emitBounded(io, 'admin:users-changed', { reason: 'registered', userId: user.id });
+      // Registration confirmation goes to the patient's own stored email and
+      // phone. Rows are committed before the response; delivery follows async
+      // and a gateway or audit failure can never fail the signup itself.
+      try {
+        publishNotifications(await registrationNotifications(pool, user));
+      } catch (notifyError) {
+        console.warn('[registration notify]', String(notifyError.message || notifyError).slice(0, 200));
+      }
       res.status(201).json({ user, token: signToken(user) });
     } catch (error) {
       if (error.code === 'ER_DUP_ENTRY') {

@@ -163,7 +163,7 @@ Railway redeploys automatically after variables change. Verify without sending t
 
 1. `GET /api/admin/ops/readiness` → `providers.email.live === true` and `providers.sms.live === true`.
 2. `POST /api/admin/ops/delivery-test` with `{ "channel": "EMAIL" }` then `{ "channel": "SMS" }` → each returns `simulated:false`, `delivered:true` and a provider reference (Brevo message ID / Fast2SMS request ID).
-3. Confirm the messages arrived in the admin inbox and on the admin phone, then create a real patient booking: confirmation email + SMS are sent to the **email and phone stored on that patient's registration**.
+3. Confirm the messages arrived in the admin inbox and on the admin phone, then create a real patient booking: confirmation email + SMS are sent to the **email and phone stored on that patient's registration**. Registering a new patient also queues one confirmation SMS and one confirmation email to the same stored contacts.
 
 If Brevo returns `401` the API key is wrong; if it returns a sender error, verify `MAIL_FROM` under **Senders & IPs** in Brevo. If Gmail returns "Username and Password not accepted", the App Password is wrong or 2-Step Verification is off. If Fast2SMS returns a DLT error, use the approved sender/template with `SMS_ROUTE=t`; the app will record the provider's exact response on a `FAILED` row instead of claiming delivery. A new Fast2SMS account also rejects API traffic until a minimum **₹100 transaction** is completed in its dashboard — the provider message is `"You need to complete one transaction of 100 INR or more before using API route."`; the self-test records this as `DELIVERY_TEST_FAILED` and never reports it as sent.
 

@@ -69,6 +69,7 @@ function normaliseDetails(details = {}) {
     city: String(details.city || '').trim(),
     mapsUrl: String(details.mapsUrl || '').trim(),
     shortUrl: String(details.shortUrl || '').trim(),
+    siteUrl: String(details.siteUrl || '').trim(),
     waitlistPosition: details.waitlistPosition ?? null,
   };
 }
@@ -79,6 +80,14 @@ function smsAddress(details) {
 }
 
 const COPY = {
+  ACCOUNT_CREATED: {
+    eyebrow: 'Account created',
+    subject: (d) => `CHSC account created · ${d.patientName}`,
+    sms: (d) =>
+      `CHSC registered: ${d.patientName}, your account is ready. Screening is free.${d.siteUrl ? ` Book a camp at ${d.siteUrl}.` : ''} Confirmation and reminder messages will arrive on this number.`,
+    intro:
+      'Your CHSC account is ready. Screening is free — no payment is ever requested. Book a camp and your confirmation and reminder messages will arrive at this email address and phone number.',
+  },
   BOOKING_CONFIRMED: {
     eyebrow: 'Appointment confirmed',
     subject: (d) => `CHSC appointment confirmed · ${d.tokenNumber || 'your pass'}`,
@@ -177,19 +186,23 @@ function buildHtml(type, details, { qrCid = null } = {}) {
     )
     .join('');
 
-  const qrBlock = qrCid
+  const qrBlock = qrCid && details.qrToken
     ? `<div style="text-align:center;padding:8px 0 4px;">
          <img src="cid:${escapeHtml(qrCid)}" width="168" height="168" alt="CHSC ticket QR code" style="display:inline-block;border:8px solid #ffffff;border-radius:12px;background:#ffffff;" />
          <p style="margin:6px 0 0;color:#64748b;font:400 12px/1.5 Arial,sans-serif;">Scan at the gate · opens Google Maps on a phone camera</p>
        </div>`
     : '';
 
+  const siteHref = details.siteUrl ? `${details.siteUrl.replace(/\/+$/, '')}/#/discover` : '';
   const buttons = [
     details.mapsUrl
       ? `<a href="${escapeHtml(details.mapsUrl)}" style="display:inline-block;margin:4px 6px 4px 0;padding:12px 18px;background:#059669;color:#ffffff;text-decoration:none;border-radius:10px;font:700 14px/1 Arial,sans-serif;">Open Google Maps directions</a>`
       : '',
     details.shortUrl
       ? `<a href="${escapeHtml(details.shortUrl)}" style="display:inline-block;margin:4px 6px 4px 0;padding:12px 18px;background:#ecfdf5;color:#047857;text-decoration:none;border-radius:10px;font:700 14px/1 Arial,sans-serif;border:1px solid #a7f3d0;">Short navigation link</a>`
+      : '',
+    !details.mapsUrl && siteHref
+      ? `<a href="${escapeHtml(siteHref)}" style="display:inline-block;margin:4px 6px 4px 0;padding:12px 18px;background:#059669;color:#ffffff;text-decoration:none;border-radius:10px;font:700 14px/1 Arial,sans-serif;">Browse screening camps</a>`
       : '',
   ].join('');
 
@@ -215,14 +228,13 @@ function buildHtml(type, details, { qrCid = null } = {}) {
                 <div style="padding:10px 0 18px;">${buttons}</div>
                 <p style="margin:0 0 8px;color:#64748b;font:400 12px/1.6 Arial,sans-serif;">
                   Screening is free — no payment is ever requested. Carry a photo ID and arrive 10 minutes early.
-                  Plans changed? Release your seat from My Appointments so a waiting neighbour can be promoted.
+                  ${details.campTitle ? 'Plans changed? Release your seat from My Appointments so a waiting neighbour can be promoted.' : ''}
                 </p>
               </td>
             </tr>
             <tr>
               <td style="padding:16px 26px;background:#f8fafc;border-top:1px solid #e2e8f0;color:#94a3b8;font:400 11px/1.6 Arial,sans-serif;">
-                This message contains logistics only — never medical or screening results.
-                Booking reference ${escapeHtml(details.tokenNumber || '')}${details.bookingId ? ` · booking ID #${escapeHtml(details.bookingId)}` : ''}.
+                This message contains logistics only — never medical or screening results.${details.tokenNumber || details.bookingId ? ` Booking reference ${escapeHtml(details.tokenNumber || '')}${details.bookingId ? ` · booking ID #${escapeHtml(details.bookingId)}` : ''}.` : ''}
               </td>
             </tr>
           </table>
