@@ -1,6 +1,6 @@
 # CHSC — Community Health Screening Camp Scheduler
 
-Full-stack HealthTech platform for running free community health screening camps. Built as a CMRIT ISE academic project (Third Semester Project Review – 2).
+Full-stack HealthTech platform for running free community health screening camps. Built as a CMRIT ISE academic project (Third Semester Project Review).
 
 **Runtime policy: STRICT LIVE / REAL DATA ONLY.** The app talks to a real Express + MySQL backend. There is no demo engine, no offline simulation, no sample patient/camp/booking data in production, and no fake links. A backend outage shows a real error; it never substitutes fabricated results.
 
