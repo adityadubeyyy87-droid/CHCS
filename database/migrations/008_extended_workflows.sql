@@ -76,10 +76,24 @@ SET @sql = (SELECT IF(
   'SELECT 1'));
 PREPARE chsc_stmt FROM @sql; EXECUTE chsc_stmt; DEALLOCATE PREPARE chsc_stmt;
 
--- Notifications gain two honest delivery types. MODIFY is safe to replay.
-ALTER TABLE notifications_log MODIFY COLUMN type ENUM(
-  'BOOKING_CONFIRMED','WAITLIST_JOINED','WAITLIST_PROMOTED','REMINDER_24H','REMINDER_2H',
-  'CANCELLATION','RESCHEDULED','CHECK_IN','ANNOUNCEMENT','PASSWORD_RESET') NOT NULL;
+-- Notifications gain two honest delivery types. Guard the MODIFY so a replay
+-- never shrinks an enum that later migrations (009/010) already widened —
+-- shrinking would reject existing rows (e.g. ACCOUNT_CREATED) with
+-- "Data truncated for column 'type'".
+SET @chsc_notify_type_008 = (
+  SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notifications_log' AND COLUMN_NAME = 'type'
+);
+SET @chsc_notify_type_sql_008 = IF(
+  @chsc_notify_type_008 IS NOT NULL
+    AND LOCATE('ACCOUNT_CREATED', @chsc_notify_type_008) = 0
+    AND LOCATE('CONTACT_UPDATED', @chsc_notify_type_008) = 0,
+  'ALTER TABLE notifications_log MODIFY COLUMN type ENUM(''BOOKING_CONFIRMED'',''WAITLIST_JOINED'',''WAITLIST_PROMOTED'',''REMINDER_24H'',''REMINDER_2H'',''CANCELLATION'',''RESCHEDULED'',''CHECK_IN'',''ANNOUNCEMENT'',''PASSWORD_RESET'') NOT NULL',
+  'SELECT 1'
+);
+PREPARE chsc_migration_008 FROM @chsc_notify_type_sql_008;
+EXECUTE chsc_migration_008;
+DEALLOCATE PREPARE chsc_migration_008;
 
 -- Concurrent reminder sweeps recover stale SENDING rows before claiming due
 -- work. Without an index that recovery scans and locks the whole table, which
