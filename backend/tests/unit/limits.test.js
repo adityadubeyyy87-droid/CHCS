@@ -14,8 +14,8 @@ const { createLimiters, authKey, bookingKey, ipKey, normaliseIp } = require('../
 describe('rate limiters', () => {
   const limiters = createLimiters({ disabled: false });
 
-  it('exposes an api, auth, authIp and booking bucket', () => {
-    expect(Object.keys(limiters).sort()).toEqual(['api', 'auth', 'authIp', 'booking']);
+  it('exposes an api, auth, authIp, booking and profile bucket', () => {
+    expect(Object.keys(limiters).sort()).toEqual(['api', 'auth', 'authIp', 'booking', 'profile']);
   });
 
   it('all buckets are middleware functions', () => {

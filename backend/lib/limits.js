@@ -120,6 +120,16 @@ function createLimiters({ disabled = false } = {}) {
       disabled,
       keyGenerator: bookingKey,
     }),
+    // Account self-service: password confirmation and contact changes are
+    // guessable-token surfaces, so a signed-in user gets a small hourly budget.
+    profile: limiter({
+      windowMs: 15 * 60 * 1000,
+      limit: 10,
+      message: 'Too many account changes. Try again in a few minutes.',
+      disabled,
+      keyGenerator: (req) =>
+        `profile:${ipKey(req)}:user:${req.user?.id || req.user?.userId || 'anonymous'}`,
+    }),
   };
 }
 

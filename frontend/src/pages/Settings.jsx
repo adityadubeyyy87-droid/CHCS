@@ -12,6 +12,7 @@ import {
 } from '../components/ui.jsx';
 import { Magnetic, InView, Spotlight } from '../components/motion';
 import { ApprovalsCard, OrgSettingsCard, UserAdminCard } from '../components/AdminWorkflows.jsx';
+import AccountEditor from '../components/AccountEditor.jsx';
 
 export default function Settings() {
   const app = useApp();
@@ -84,6 +85,7 @@ export default function Settings() {
               <div><small>Age group</small><strong>{user?.ageGroup || 'Not collected'}</strong></div>
               <div><small>Language</small><strong>{(user?.preferredLanguage || lang).toUpperCase()}</strong></div>
             </div>
+            <AccountEditor />
             <p className="muted config-note"><Icon name="flask" size={13} /> Name, phone, email, age group — that is the complete schema. No diagnosis, prescription or report field exists anywhere in the database.</p>
           </Card>
         </InView>

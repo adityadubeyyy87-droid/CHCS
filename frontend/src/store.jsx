@@ -2,7 +2,7 @@
 // toasts, real gateway feed, Socket.io and routing.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api, probeHealth, setToken, setUser } from './lib/api.js';
+import { api, probeHealth, setToken, setUser, SESSION_EXPIRED_EVENT } from './lib/api.js';
 import { translate } from './lib/i18n.js';
 
 // Same-origin by default (backend-served build or Vite proxy). When the UI is
@@ -41,7 +41,14 @@ export function AppProvider({ children }) {
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('chsc_theme', theme); }, [theme]);
   useEffect(() => { localStorage.setItem('chsc_lang', lang); }, [lang]);
   useEffect(() => { document.body.classList.toggle('screenshot', screenshotMode); }, [screenshotMode]);
-  useEffect(() => { if (user) setUser(user); }, [user]);
+
+  /** Replace the signed-in user after a successful self-service update. */
+  const applyUser = useCallback((nextUser) => {
+    if (!nextUser) return;
+    setUser(nextUser);
+    setLocalUser(nextUser);
+    try { localStorage.setItem('chsc_user', JSON.stringify(nextUser)); } catch { /* private mode */ }
+  }, []);
 
   const toast = useCallback((message, tone = 'ok', detail = null) => {
     const id = Math.random().toString(36).slice(2);
@@ -187,6 +194,33 @@ export function AppProvider({ children }) {
     navigate('welcome');
   }, [navigate]);
 
+  /**
+   * A rejected bearer token now signs the person out instead of leaving a
+   * stale name in the shell while every screen fails. Only the first 401 of a
+   * burst fires: signOut removes the token synchronously.
+   */
+  useEffect(() => {
+    const onExpired = () => {
+      if (!localStorage.getItem('chsc_token')) return;
+      signOut();
+      toast('Your session expired. Sign in again to continue.', 'warn');
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, [signOut, toast]);
+
+  // Re-hydrate the signed-in user from MySQL once per boot so a renamed or
+  // re-roled account never runs on the cached localStorage snapshot.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    if (!localStorage.getItem('chsc_token')) return;
+    api.me()
+      .then((data) => { if (data?.user) applyUser(data.user); })
+      .catch(() => { /* 401 signs out above; a network error keeps the cached view */ });
+  }, [applyUser]);
+
   useEffect(() => {
     const onHash = () => {
       const hash = location.hash.replace('#/', '');
@@ -202,6 +236,7 @@ export function AppProvider({ children }) {
     drawerOpen, unread, screenshotMode, inbox, inboxUnread,
     setTheme, setLang, setPage: navigate, setDrawerOpen, setUnread, setScreenshotMode,
     toast, pushGateway, t, signIn, signOut, refreshConnection, refreshInbox,
+    applyUser,
     socketOnline,
     isStaff: Boolean(user && ['DOCTOR', 'VOLUNTEER'].includes(user.role)),
     isOrganizer: Boolean(user && ['ORGANIZER', 'ADMIN'].includes(user.role)),
@@ -209,7 +244,7 @@ export function AppProvider({ children }) {
     socket: socketRef.current,
   }), [mode, connectionError, user, theme, lang, page, toasts, gateway, drawerOpen, unread,
     screenshotMode, inbox, inboxUnread, toast, pushGateway, t, signIn, signOut, refreshConnection,
-    refreshInbox, navigate, socketOnline]);
+    refreshInbox, applyUser, navigate, socketOnline]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

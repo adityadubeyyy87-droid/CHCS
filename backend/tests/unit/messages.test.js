@@ -84,6 +84,30 @@ describe('transactional message templates', () => {
     expect(built.text).toContain('Screening is free');
   });
 
+  it('confirms a contact change without inventing booking logistics', () => {
+    const built = buildMessages('CONTACT_UPDATED', {
+      patientName: 'Meera Sharma',
+      siteUrl: 'https://chsc.example',
+    });
+    expect(built.subject).toContain('contact details updated');
+    expect(built.subject).toContain('Meera Sharma');
+    expect(built.sms).toContain('Meera Sharma');
+    expect(built.sms).toContain('https://chsc.example');
+    expect(built.sms).not.toContain('Booking ID');
+    expect(built.html).toContain('This message contains logistics only');
+    expect(built.text).toContain('Every future booking confirmation');
+  });
+
+  it('alerts on a password change without exposing the password', () => {
+    const built = buildMessages('PASSWORD_CHANGED', {
+      patientName: 'Meera Sharma',
+      siteUrl: 'https://chsc.example',
+    });
+    expect(built.subject).toContain('password changed');
+    expect(built.sms).toContain('If this was not you');
+    expect(built.text).toContain('reset your password immediately');
+  });
+
   it('formats dates without a UTC off-by-one', () => {
     expect(formatDateLabel('2026-11-28')).toBe('Sat, 28 Nov 2026');
     expect(formatDateLabel('2026-01-01')).toBe('Thu, 1 Jan 2026');

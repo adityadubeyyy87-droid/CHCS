@@ -1234,7 +1234,15 @@ async function runHoldExpirySweep(trigger = 'cron') {
 
 function signToken(user) {
   return jwt.sign(
-    { sub: String(user.id), role: user.role, name: user.name, email: user.email },
+    {
+      sub: String(user.id),
+      role: user.role,
+      name: user.name,
+      email: user.email,
+      // Session generation: a password change bumps users.token_version and
+      // every older token therefore fails verification below.
+      tv: Number(user.token_version || 0),
+    },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES, issuer: 'chsc-cmrit' },
   );
@@ -1253,11 +1261,16 @@ async function userFromToken(token) {
     throw new ApiError(401, 'Session expired or token invalid.', 'AUTH_INVALID');
   }
   const [rows] = await pool.query(
-    'SELECT id, name, email, role, is_active FROM users WHERE id = ?',
+    'SELECT id, name, email, role, is_active, token_version FROM users WHERE id = ?',
     [id],
   );
   if (!rows.length || !rows[0].is_active) {
     throw new ApiError(401, 'User no longer active.', 'USER_INACTIVE');
+  }
+  // A token issued before the last password change carries an older version
+  // number and must be rejected, not silently accepted.
+  if (Number(payload.tv || 0) !== Number(rows[0].token_version || 0)) {
+    throw new ApiError(401, 'Session expired or token invalid.', 'AUTH_INVALID');
   }
   return {
     id: rows[0].id,
@@ -1447,6 +1460,68 @@ async function registrationNotifications(conn, user) {
   );
 
   return notifications;
+}
+
+/**
+ * Confirmation for a self-service contact change. Only the channels that
+ * actually changed are written, so a name edit never sends a message and a
+ * phone change is proven on the new number immediately.
+ */
+async function contactUpdateNotifications(conn, user, changedFields = []) {
+  const payload = { patientName: user.name, siteUrl: publicBaseUrl(process.env) };
+  const built = buildMessages('CONTACT_UPDATED', payload);
+  const eventKey = `contact-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  const notifications = [];
+
+  if (changedFields.includes('phone')) {
+    notifications.push(
+      await insertNotification(conn, {
+        userId: user.id,
+        channel: 'SMS',
+        type: 'CONTACT_UPDATED',
+        recipient: user.phone,
+        message: built.sms,
+        provider: providerFor('SMS'),
+        eventKey,
+        payload,
+      }),
+    );
+  }
+
+  if (changedFields.includes('email')) {
+    notifications.push(
+      ...(await emailNotifications(conn, {
+        userId: user.id,
+        channel: 'EMAIL',
+        type: 'CONTACT_UPDATED',
+        recipient: user.email,
+        subject: built.subject,
+        message: built.text,
+        provider: providerFor('EMAIL'),
+        eventKey,
+        payload,
+      })),
+    );
+  }
+
+  return notifications;
+}
+
+/** Security alert after a password change — email only, never an SMS cost. */
+async function passwordChangedNotifications(conn, user) {
+  const payload = { patientName: user.name, siteUrl: publicBaseUrl(process.env) };
+  const built = buildMessages('PASSWORD_CHANGED', payload);
+  return emailNotifications(conn, {
+    userId: user.id,
+    channel: 'EMAIL',
+    type: 'PASSWORD_CHANGED',
+    recipient: user.email,
+    subject: built.subject,
+    message: built.text,
+    provider: providerFor('EMAIL'),
+    eventKey: `password-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    payload,
+  });
 }
 
 async function updateNotificationStatus(id, status, extra = {}) {
@@ -1741,7 +1816,20 @@ async function canJoinCampRoom(user, campId, conn = pool) {
   if (!user || !user.id || !user.role) return false;
   const id = Number(campId);
   if (!Number.isInteger(id) || id <= 0) return false;
-  if (user.role === 'ADMIN' || user.role === 'ORGANIZER') return true;
+  if (user.role === 'ADMIN') return true;
+
+  // Organizers can only access camps they own or are explicitly assigned to.
+  // This keeps check-in, queue, attendance and live socket rooms scoped to
+  // real responsibility instead of exposing every camp in the system.
+  if (user.role === 'ORGANIZER') {
+    const [rows] = await conn.query(
+      `SELECT 1 FROM camps WHERE id = ? AND created_by = ?
+       UNION
+       SELECT 1 FROM staff_assignments WHERE camp_id = ? AND user_id = ? LIMIT 1`,
+      [id, user.id, id, user.id],
+    );
+    return rows.length > 0;
+  }
 
   if (user.role === 'PATIENT') {
     const [rows] = await conn.query(
@@ -1762,23 +1850,34 @@ async function canJoinCampRoom(user, campId, conn = pool) {
 }
 
 /**
- * Organizer-scoped camp management. Unlike the socket room helper, an
- * ORGANIZER role alone is not authority over every camp: they must own the
- * camp or carry an explicit staff assignment for it.
+ * Camp management scope. Admins manage all camps. Organizers and assigned
+ * clinical staff manage camps they own or are explicitly assigned to. This is
+ * shared by control room, checklists, waitlists, lookups and camp-day writes.
  */
 async function canManageCamp(user, campId, conn = pool) {
   if (!user || !user.id || !user.role) return false;
   if (user.role === 'ADMIN') return true;
-  if (user.role !== 'ORGANIZER') return canJoinCampRoom(user, campId, conn);
   const id = Number(campId);
   if (!Number.isInteger(id) || id <= 0) return false;
-  const [rows] = await conn.query(
-    `SELECT 1 FROM camps WHERE id = ? AND created_by = ?
-     UNION
-     SELECT 1 FROM staff_assignments WHERE camp_id = ? AND user_id = ? LIMIT 1`,
-    [id, user.id, id, user.id],
-  );
-  return rows.length > 0;
+
+  if (user.role === 'ORGANIZER') {
+    const [rows] = await conn.query(
+      `SELECT 1 FROM camps WHERE id = ? AND created_by = ?
+       UNION
+       SELECT 1 FROM staff_assignments WHERE camp_id = ? AND user_id = ? LIMIT 1`,
+      [id, user.id, id, user.id],
+    );
+    return rows.length > 0;
+  }
+
+  if (['DOCTOR', 'VOLUNTEER', 'NURSE', 'COORDINATOR'].includes(user.role)) {
+    const [rows] = await conn.query(
+      'SELECT 1 FROM staff_assignments WHERE user_id = ? AND camp_id = ? LIMIT 1',
+      [user.id, id],
+    );
+    return rows.length > 0;
+  }
+  return false;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2687,7 +2786,7 @@ app.post(
       } catch (notifyError) {
         console.warn('[registration notify]', String(notifyError.message || notifyError).slice(0, 200));
       }
-      res.status(201).json({ user, token: signToken(user) });
+      res.status(201).json({ user, token: signToken({ ...user, token_version: rows[0].token_version }) });
     } catch (error) {
       if (error.code === 'ER_DUP_ENTRY') {
         throw new ApiError(409, 'Email or phone is already registered.', 'USER_EXISTS');
@@ -2717,7 +2816,7 @@ app.post(
     }
     await pool.query('UPDATE users SET last_login_at = NOW() WHERE id = ?', [rows[0].id]);
     const user = safeUser({ ...rows[0], last_login_at: new Date() });
-    res.json({ user, token: signToken(user) });
+    res.json({ user, token: signToken({ ...user, token_version: rows[0].token_version }) });
   }),
 );
 
@@ -2730,6 +2829,208 @@ app.get(
     ]);
     if (!rows.length) throw new ApiError(401, 'User no longer active.', 'USER_INACTIVE');
     res.json({ user: safeUser(rows[0]) });
+  }),
+);
+
+/* ---------------------------------------------------------------------------
+ * ACCOUNT SELF-SERVICE
+ * Registration is immutable at signup, but a person who changes phone number
+ * or email must be able to correct it — otherwise confirmations and reminders
+ * keep going to a dead handset. Both routes are authenticated, password-guarded
+ * and rate-limited; a contact change is confirmed on the new channel.
+ * ------------------------------------------------------------------------- */
+
+app.post(
+  '/api/auth/change-password',
+  authenticate,
+  limiters.profile,
+  validateBody(schemas.changePasswordSchema),
+  asyncHandler(async (req, res) => {
+    const { currentPassword, newPassword } = req.body;
+    const [rows] = await pool.query(
+      'SELECT id, name, email, password_hash FROM users WHERE id = ? AND is_active = 1',
+      [req.user.id],
+    );
+    if (!rows.length) throw new ApiError(401, 'User no longer active.', 'USER_INACTIVE');
+    const matches = await bcrypt.compare(currentPassword, rows[0].password_hash);
+    if (!matches) throw new ApiError(401, 'Current password is incorrect.', 'INVALID_PASSWORD');
+
+    const hash = await bcrypt.hash(newPassword, 10);
+    // Bumping the version revokes every token issued before this change; the
+    // caller receives a replacement token in this response and stays signed in.
+    await pool.query(
+      'UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?',
+      [hash, req.user.id],
+    );
+    const [freshRows] = await pool.query('SELECT * FROM users WHERE id = ?', [req.user.id]);
+    const fresh = safeUser(freshRows[0]);
+    await auditLog({
+      actorId: req.user.id,
+      actorName: req.user.name,
+      action: 'CHANGE_PASSWORD',
+      targetType: 'user',
+      targetId: req.user.id,
+      after: { changedAt: new Date().toISOString() },
+    });
+    try {
+      publishNotifications(await passwordChangedNotifications(pool, rows[0]));
+    } catch (notifyError) {
+      console.warn(
+        '[password change notify]',
+        String(notifyError.message || notifyError).slice(0, 200),
+      );
+    }
+    res.json({
+      changed: true,
+      user: fresh,
+      token: signToken({ ...fresh, token_version: freshRows[0].token_version }),
+      message: 'Password updated. Older sessions have been signed out.',
+    });
+  }),
+);
+
+app.patch(
+  '/api/users/me',
+  authenticate,
+  limiters.profile,
+  validateBody(schemas.profileUpdateSchema),
+  asyncHandler(async (req, res) => {
+    const updates = req.body;
+    let outcome;
+
+    try {
+      outcome = await withTransaction(async (conn) => {
+        const [rows] = await conn.query('SELECT * FROM users WHERE id = ? FOR UPDATE', [
+          req.user.id,
+        ]);
+        if (!rows.length) throw new ApiError(404, 'User not found.', 'USER_NOT_FOUND');
+        const current = rows[0];
+        if (!current.is_active) {
+          throw new ApiError(401, 'User no longer active.', 'USER_INACTIVE');
+        }
+
+        const next = {
+          name: updates.name ?? current.name,
+          email: updates.email ?? current.email,
+          phone: updates.phone ?? current.phone,
+          ageGroup: updates.ageGroup === undefined ? current.age_group : updates.ageGroup,
+          preferredLanguage: updates.preferredLanguage ?? current.preferred_language,
+        };
+
+        const changed = [];
+        if (String(next.name).trim() !== String(current.name).trim()) changed.push('name');
+        if (
+          String(next.email || '').toLowerCase() !== String(current.email || '').toLowerCase()
+        ) {
+          changed.push('email');
+        }
+        if (String(next.phone).trim() !== String(current.phone).trim()) changed.push('phone');
+        if ((next.ageGroup || null) !== (current.age_group || null)) changed.push('ageGroup');
+        if (next.preferredLanguage !== current.preferred_language) changed.push('preferredLanguage');
+
+        if (!changed.length) return { user: safeUser(current), changed };
+
+        const contactChange = changed.includes('email') || changed.includes('phone');
+        if (contactChange) {
+          if (!updates.currentPassword) {
+            throw new ApiError(
+              400,
+              'Confirm your current password to change your email or phone.',
+              'PASSWORD_REQUIRED',
+            );
+          }
+          const matches = await bcrypt.compare(updates.currentPassword, current.password_hash);
+          if (!matches) {
+            throw new ApiError(401, 'Current password is incorrect.', 'INVALID_PASSWORD');
+          }
+        }
+
+        if (changed.includes('email')) {
+          const [dupe] = await conn.query(
+            'SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1',
+            [next.email, current.id],
+          );
+          if (dupe.length) {
+            throw new ApiError(
+              409,
+              'That email is already registered to another account.',
+              'EMAIL_IN_USE',
+            );
+          }
+        }
+        if (changed.includes('phone')) {
+          const [dupe] = await conn.query(
+            'SELECT id FROM users WHERE phone = ? AND id <> ? LIMIT 1',
+            [next.phone, current.id],
+          );
+          if (dupe.length) {
+            throw new ApiError(
+              409,
+              'That phone number is already registered to another account.',
+              'PHONE_IN_USE',
+            );
+          }
+        }
+
+        await conn.query(
+          `UPDATE users
+           SET name = ?, email = ?, phone = ?, age_group = ?, preferred_language = ?
+           WHERE id = ?`,
+          [
+            String(next.name).trim(),
+            next.email,
+            String(next.phone).trim(),
+            next.ageGroup,
+            next.preferredLanguage,
+            current.id,
+          ],
+        );
+        const [fresh] = await conn.query('SELECT * FROM users WHERE id = ?', [current.id]);
+        return { user: safeUser(fresh[0]), changed };
+      });
+    } catch (error) {
+      // The unique index is the final arbiter if two requests race past the
+      // pre-check above.
+      if (error.code === 'ER_DUP_ENTRY') {
+        throw new ApiError(
+          409,
+          'That email or phone is already registered to another account.',
+          'CONTACT_IN_USE',
+        );
+      }
+      throw error;
+    }
+
+    if (outcome.changed.length) {
+      await auditLog({
+        actorId: req.user.id,
+        actorName: req.user.name,
+        action: 'UPDATE_PROFILE',
+        targetType: 'user',
+        targetId: req.user.id,
+        // Field names only: the audit trail must never become a second copy
+        // of the personal data that erasure is meant to remove.
+        after: { changed: outcome.changed },
+      });
+      if (outcome.changed.includes('email') || outcome.changed.includes('phone')) {
+        try {
+          publishNotifications(
+            await contactUpdateNotifications(pool, outcome.user, outcome.changed),
+          );
+        } catch (notifyError) {
+          console.warn(
+            '[contact update notify]',
+            String(notifyError.message || notifyError).slice(0, 200),
+          );
+        }
+      }
+    }
+
+    res.json({
+      user: outcome.user,
+      changed: outcome.changed,
+      message: outcome.changed.length ? 'Account updated.' : 'Nothing changed.',
+    });
   }),
 );
 
@@ -6014,7 +6315,8 @@ app.post(
   requireRole('DOCTOR', 'VOLUNTEER', 'ORGANIZER', 'ADMIN'),
   validateBody(schemas.checkinLookupSchema),
   asyncHandler(async (req, res) => {
-    const { phone, campId, token } = req.body;
+    const { phone, campId } = req.body;
+    const token = extractTicketToken(req.body?.token);
     const clauses = ['b.status IN (\'CONFIRMED\',\'CHECKED_IN\',\'COMPLETED\')'];
     const params = [];
     if (phone) {
@@ -6245,19 +6547,31 @@ app.post(
         if (!req.body.joinWaitlist) {
           throw new ApiError(409, 'This slot is full. Join the waitlist instead.', 'SLOT_FULL');
         }
-        const [waiting] = await conn.query(
-          `SELECT COUNT(*) AS total FROM waitlist WHERE slot_id = ? AND status = 'WAITING'`,
+        const [waitingRows] = await conn.query(
+          `SELECT id, position FROM waitlist
+           WHERE slot_id = ? AND status = 'WAITING'
+           ORDER BY created_at ASC, id ASC FOR UPDATE`,
           [slotId],
         );
-        const [waitInsert] = await conn.query(
-          `INSERT INTO waitlist (slot_id, camp_id, patient_id, position, status)
-           VALUES (?, ?, ?, ?, 'WAITING')`,
-          [slotId, slot.camp_id, patient.id, Number(waiting[0].total) + 1],
+        const [existingWait] = await conn.query(
+          `SELECT id, position FROM waitlist
+           WHERE slot_id = ? AND patient_id = ? AND status = 'WAITING' LIMIT 1`,
+          [slotId, patient.id],
         );
+        let waitRow = existingWait[0];
+        if (!waitRow) {
+          const position = waitingRows.length + 1;
+          const [waitInsert] = await conn.query(
+            `INSERT INTO waitlist (slot_id, camp_id, patient_id, position, status)
+             VALUES (?, ?, ?, ?, 'WAITING')`,
+            [slotId, slot.camp_id, patient.id, position],
+          );
+          waitRow = { id: waitInsert.insertId, position };
+        }
         return {
           kind: 'waitlisted',
-          waitlistId: waitInsert.insertId,
-          waitlistPosition: Number(waiting[0].total) + 1,
+          waitlistId: waitRow.id,
+          waitlistPosition: Number(waitRow.position),
           patient,
           createdUserId: userRows.length ? null : patient.id,
           temporaryPassword,
@@ -6266,7 +6580,7 @@ app.post(
           audit: auditEvent(
             'WALKIN_REGISTRATION',
             'waitlist',
-            waitInsert.insertId,
+            waitRow.id,
             null,
             { source: 'WALKIN', phone: patient.phone, slotId, waitlisted: true },
           ),
@@ -6646,7 +6960,12 @@ app.post(
     if (!rows.length) throw new ApiError(404, 'User not found.', 'USER_NOT_FOUND');
     const temporaryPassword = makeTempPassword();
     const hash = await bcrypt.hash(temporaryPassword, 10);
-    await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, id]);
+    // An admin reset must also revoke sessions opened with the old password,
+    // otherwise a stolen token outlives the reset it was supposed to invalidate.
+    await pool.query(
+      'UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?',
+      [hash, id],
+    );
     await auditLog({
       actorId: req.user.id,
       actorName: req.user.name,

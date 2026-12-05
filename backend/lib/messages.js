@@ -88,6 +88,22 @@ const COPY = {
     intro:
       'Your CHSC account is ready. Screening is free — no payment is ever requested. Book a camp and your confirmation and reminder messages will arrive at this email address and phone number.',
   },
+  CONTACT_UPDATED: {
+    eyebrow: 'Contact details updated',
+    subject: (d) => `CHSC contact details updated · ${d.patientName}`,
+    sms: (d) =>
+      `CHSC update: ${d.patientName}, your contact details changed. Future confirmations and reminders will arrive on this number.${d.siteUrl ? ` Manage your account: ${d.siteUrl}.` : ''} If this was not you, change your password immediately.`,
+    intro:
+      'Your CHSC contact details were updated from your signed-in account. Every future booking confirmation and camp reminder will now be sent to this email address and phone number. If you did not make this change, sign in and change your password immediately.',
+  },
+  PASSWORD_CHANGED: {
+    eyebrow: 'Password changed',
+    subject: (d) => `CHSC password changed · ${d.patientName}`,
+    sms: (d) =>
+      `CHSC security: the password for ${d.patientName}'s account was just changed. If this was not you, reset it now${d.siteUrl ? ` at ${d.siteUrl}` : ''}.`,
+    intro:
+      'The password on your CHSC account was just changed from a signed-in session. Your bookings and reminders are unaffected. If you did not make this change, reset your password immediately and tell the camp organisers.',
+  },
   BOOKING_CONFIRMED: {
     eyebrow: 'Appointment confirmed',
     subject: (d) => `CHSC appointment confirmed · ${d.tokenNumber || 'your pass'}`,

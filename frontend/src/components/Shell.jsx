@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store.jsx';
 import { api } from '../lib/api.js';
-import { cls, relTime } from '../lib/format.js';
+import { cls, relTime, fmtDate, fmtTime12 } from '../lib/format.js';
 import { Badge, Button, EmptyState, Icon } from './ui.jsx';
 
 export const NAV = [
@@ -215,7 +215,7 @@ export default function Shell({ children }) {
                 {!searchError && results.map((c) => (
                   <button type="button" key={c.id} onClick={() => { navigate(user.role === 'PATIENT' ? 'discover' : 'manage'); setResults(null); setQuery(''); }}>
                     <strong>{c.title}</strong>
-                    <span className="muted">{c.venue} · {c.campDate}</span>
+                    <span className="muted">{c.venue} · {fmtDate(c.campDate)} · {fmtTime12(c.startTime)}</span>
                   </button>
                 ))}
               </div>

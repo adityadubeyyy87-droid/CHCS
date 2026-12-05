@@ -5,6 +5,9 @@
 // result, seeded shortcut or silent fallback.
 const BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/+$/, '');
 
+/** Fired when an authenticated request is rejected, so the shell can sign out. */
+export const SESSION_EXPIRED_EVENT = 'chsc:session-expired';
+
 let token = localStorage.getItem('chsc_token') || null;
 let currentUser = null;
 
@@ -78,7 +81,23 @@ async function call(path, { method = 'GET', body, qs, signal, headers } = {}) {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const data = await readJson(response);
-    if (!response.ok) throw makeHttpError(response.status, data);
+    if (!response.ok) {
+      // An expired or revoked token must return the person to the sign-in
+      // screen instead of leaving a stale name in the header while every
+      // screen fails. Login/register failures and a mistyped current password
+      // stay local to their form — they are not session expiry.
+      if (
+        response.status === 401 &&
+        data?.code !== 'INVALID_PASSWORD' &&
+        token &&
+        !path.startsWith('/api/auth/login') &&
+        !path.startsWith('/api/auth/register') &&
+        typeof window !== 'undefined'
+      ) {
+        window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+      }
+      throw makeHttpError(response.status, data);
+    }
     if (data && typeof data === 'object' && typeof data.error === 'string') {
       throw makeHttpError(response.status, data);
     }
@@ -118,6 +137,19 @@ export const api = {
   login: (identifier, password) =>
     call('/api/auth/login', { method: 'POST', body: { identifier, password } }),
   me: () => call('/api/auth/me'),
+  updateProfile: (payload) => call('/api/users/me', { method: 'PATCH', body: payload }),
+  /**
+   * A password change bumps the account's session generation, so the token
+   * used for the request is revoked the moment it succeeds. Persist the
+   * replacement token from the response or the caller is signed out on the
+   * very next request.
+   */
+  changePassword: async (payload) => {
+    const data = await call('/api/auth/change-password', { method: 'POST', body: payload });
+    if (data?.token) setToken(data.token);
+    if (data?.user) setUser(data.user);
+    return data;
+  },
 
   camps: (params) => call('/api/camps', { qs: params }),
   // Only camps the signed-in organiser/admin is allowed to change. Used by

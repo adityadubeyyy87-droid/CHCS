@@ -232,6 +232,38 @@ const noteSchema = z.object({
   note: z.string().trim().min(1).max(2000),
 });
 
+/**
+ * Self-service profile update. Name, age group and language need no password
+ * confirmation; changing an email or phone re-points every future transactional
+ * message, so the endpoint requires the current password for those two fields.
+ */
+const profileUpdateSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Name is required.').max(120).optional(),
+    email: email.optional(),
+    phone: phone.optional(),
+    ageGroup: z.enum(['18-29', '30-45', '46-60', '60+']).nullish(),
+    preferredLanguage: z.enum(['en', 'kn']).optional(),
+    currentPassword: z.string().min(1, 'Enter your current password.').max(200).optional(),
+  })
+  .refine(
+    (value) =>
+      ['name', 'email', 'phone', 'ageGroup', 'preferredLanguage'].some(
+        (field) => value[field] !== undefined,
+      ),
+    'No fields to update.',
+  );
+
+const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Enter your current password.').max(200),
+    newPassword: password,
+  })
+  .refine((value) => value.currentPassword !== value.newPassword, {
+    message: 'Choose a password different from the current one.',
+    path: ['newPassword'],
+  });
+
 const adminUserCreateSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email,
@@ -370,6 +402,8 @@ module.exports = {
     orgSettingsSchema,
     campFilterSchema,
     adminUserQuerySchema,
+    profileUpdateSchema,
+    changePasswordSchema,
   },
   paginationSchema,
   validateBody,

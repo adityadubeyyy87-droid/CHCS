@@ -98,7 +98,7 @@ describe('attendance — check-in, no-show and close-out', () => {
   it('walks the attendance state machine and rejects illegal jumps', async () => {
     const organizer = await insertUser({ role: 'ORGANIZER' });
     const patient = await insertUser({ role: 'PATIENT' });
-    const fixture = await createCampFixture({ capacity: 2 });
+    const fixture = await createCampFixture({ capacity: 2, organizerId: organizer.id });
     const booking = await bookSeat(patient, fixture.slotId);
 
     const move = (status) =>
@@ -124,7 +124,7 @@ describe('attendance — check-in, no-show and close-out', () => {
   it('allows correcting a no-show into a late check-in', async () => {
     const organizer = await insertUser({ role: 'ORGANIZER' });
     const patient = await insertUser({ role: 'PATIENT' });
-    const fixture = await createCampFixture({ capacity: 2 });
+    const fixture = await createCampFixture({ capacity: 2, organizerId: organizer.id });
     const booking = await bookSeat(patient, fixture.slotId);
 
     await request(app)
